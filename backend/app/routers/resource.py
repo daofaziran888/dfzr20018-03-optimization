@@ -15,6 +15,7 @@ from app.schemas import ActionPayload, ActionResult, EntryPayload, PageResult
 from app.services import service_for
 from app.store import store
 from app.chain import trace_full_chain, check_all_chains
+from app.trace_paths import TraceRefError, report_shipment_trace
 
 router = APIRouter(prefix="/api", tags=["业务资源"])
 
@@ -24,6 +25,16 @@ def require_service(module: str):
     if service is None:
         raise HTTPException(status_code=404, detail=f"未知业务模块：{module}")
     return service
+
+
+def _collect_filters(service, request: Request) -> dict[str, str]:
+    """收集列表筛选参数：模块文本字段 + 服务声明的虚拟关联筛选键。"""
+    allowed = set(service.LIST_FIELDS) | set(getattr(service, "VIRTUAL_FILTER_FIELDS", []))
+    return {
+        key: value.strip()
+        for key, value in request.query_params.items()
+        if key in allowed and value.strip()
+    }
 
 
 @router.get("/{module}", response_model=PageResult[dict])
@@ -36,11 +47,7 @@ def list_entries(
     size: int = Query(default=20, ge=1, le=200),
 ) -> PageResult[dict]:
     service = require_service(module)
-    filters = {
-        key: value.strip()
-        for key, value in request.query_params.items()
-        if key in service.LIST_FIELDS and value.strip()
-    }
+    filters = _collect_filters(service, request)
     items, total = service.list_entries(
         filters=filters, keyword=keyword, status=status, page=page, size=size)
     return PageResult(items=items, total=total, page=page, size=size)
@@ -54,11 +61,7 @@ def export_entries(
     status: str | None = Query(default=None),
 ) -> StreamingResponse:
     service = require_service(module)
-    filters = {
-        key: value.strip()
-        for key, value in request.query_params.items()
-        if key in service.LIST_FIELDS and value.strip()
-    }
+    filters = _collect_filters(service, request)
     items, _ = service.list_entries(
         filters=filters, keyword=keyword, status=status, page=1, size=1_000_000)
     output = io.StringIO()
@@ -78,7 +81,7 @@ def export_entries(
     )
 
 
-@router.get("/{module}/{entry_id}", response_model=dict)
+@router.get("/{module}/{entry_id:int}", response_model=dict)
 def get_entry(module: str, entry_id: int) -> dict[str, Any]:
     service = require_service(module)
     entry = service.get_entry(entry_id)
@@ -164,5 +167,38 @@ def create_entry(module: str, payload: EntryPayload) -> ActionResult:
 @router.post("/{module}/{entry_id}/actions", response_model=ActionResult)
 def run_action(module: str, entry_id: int, payload: ActionPayload) -> ActionResult:
     service = require_service(module)
-    entry, message = service.run_action(entry_id, payload.action.strip())
+    # 通用动作接口同时承载溯源“转交复核 / 撤回关联”的上下文：
+    # 顶层筛选/路径字段与 payload.context 合并，context 内的键优先。
+    context: dict[str, Any] = {}
+    if payload.context:
+        context.update(payload.context)
+    for key in ("report", "report_ref", "report_id", "report_no",
+                "path_key", "link_field", "path_index", "signature",
+                "credential", "remark"):
+        value = getattr(payload, key, None)
+        if value is not None and value != "" and key not in context:
+            context[key] = value
+    entry, message = service.run_action(entry_id, payload.action.strip(), context=context)
     return ActionResult(ok=entry is not None, message=message, entry=entry)
+
+
+@router.get("/quality_test/{report_ref}/shipments")
+def quality_test_shipments(
+    report_ref: str,
+    page: int = Query(default=1, ge=1),
+    size: int = Query(default=20, ge=1, le=200),
+    report_id: int | None = Query(default=None),
+    report_no: str | None = Query(default=None),
+) -> dict[str, Any]:
+    """检测报告维度的发运筛选别名：/api/quality_test/QUAL-001/shipments。
+
+    与 /api/trace/reports/{report_ref}/shipments 共用同一去重路径引擎，
+    保证不同入口看到的分页依据与结果完全一致。
+    """
+    try:
+        return report_shipment_trace(
+            report_ref, page=page, size=size,
+            report_id=report_id, report_no=report_no,
+        )
+    except TraceRefError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

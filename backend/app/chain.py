@@ -79,13 +79,29 @@ def trace_full_chain(module: str, entry_id: int) -> dict[str, Any]:
     upstream_nodes = _trace_upstream(module, entry, set())
     downstream_nodes = _trace_downstream(module, entry, set())
 
-    return {
+    result = {
         "entry": {"module": module, "id": entry_id, "data": entry},
         "upstream": upstream_nodes,
         "downstream": downstream_nodes,
         "upstream_count": len(upstream_nodes),
         "downstream_count": len(downstream_nodes),
     }
+
+    # 优化重复路径：从检测报告出发的下游发运按发运单去重，
+    # 同一发运单的多条可证明路径完整保留（每条都可展开），并支持分页外壳。
+    if module == "quality_test":
+        from app.trace_paths import report_shipment_trace
+
+        report_ref = entry.get("登记编号") or entry_id
+        page_result = report_shipment_trace(report_ref, page=1, size=200)
+        result["report_shipments"] = {
+            key: page_result[key]
+            for key in ("items", "total", "page", "size", "total_pages", "filter", "report")
+        }
+        result["shipment_dedup_count"] = page_result["total"]
+        result["shipment_path_count"] = sum(item["path_count"] for item in page_result["items"])
+
+    return result
 
 
 def _trace_upstream(module: str, entry: dict[str, Any],

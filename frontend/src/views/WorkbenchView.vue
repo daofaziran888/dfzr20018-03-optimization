@@ -42,6 +42,7 @@
         <tr>
           <th v-for="column in meta.fields" :key="column">{{ column }}</th>
           <th>当前状态</th>
+          <th v-if="meta.key === 'shipment'">溯源核对</th>
           <th>可执行动作</th>
         </tr>
       </thead>
@@ -49,6 +50,20 @@
         <tr v-for="row in rows" :key="String(row.id)" :data-testid="`row-${row.id}`" :data-status="String(row.status)">
           <td v-for="column in meta.fields" :key="column">{{ row[column] ?? '—' }}</td>
           <td>{{ row.status }}</td>
+          <td v-if="meta.key === 'shipment'" class="trace-check-cell">
+            <span
+              v-if="row['核对状态']"
+              class="verify-badge"
+              :class="row['核对状态'] === '核对不通过' ? 'bad' : row['核对状态'] === '待复核' ? 'pending' : 'good'"
+              :data-testid="`shipment-verify-${row.id}`"
+            >
+              {{ row['核对状态'] }}
+            </span>
+            <span v-else class="muted-text">未发起溯源复核</span>
+            <div v-if="row['待复核来源凭据']" class="credential-text" :data-testid="`shipment-credential-${row.id}`">
+              凭据：{{ row['待复核来源凭据'] }}
+            </div>
+          </td>
           <td class="row-actions">
             <button
               v-for="action in meta.actions"
@@ -63,7 +78,7 @@
           </td>
         </tr>
         <tr v-if="!rows.length">
-          <td :colspan="meta.fields.length + 2" class="empty-state">
+          <td :colspan="meta.fields.length + (meta.key === 'shipment' ? 3 : 2)" class="empty-state">
             暂无{{ meta.name }}数据，可先登记{{ meta.entity }}
           </td>
         </tr>
@@ -192,3 +207,43 @@ async function reload() {
 
 onMounted(reload)
 </script>
+
+<style scoped>
+.trace-check-cell {
+  min-width: 130px;
+}
+.verify-badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+.verify-badge.pending {
+  background: #fdf3e2;
+  color: #9a6208;
+  border-color: #ecd3a3;
+}
+.verify-badge.bad {
+  background: #fdecea;
+  color: #b42318;
+  border-color: #f0c2bd;
+}
+.verify-badge.good {
+  background: #e3f3e8;
+  color: #1d6b3a;
+  border-color: #b7dcc2;
+}
+.muted-text {
+  color: var(--muted, #64748b);
+  font-size: 12px;
+}
+.credential-text {
+  margin-top: 4px;
+  font-size: 11px;
+  color: #163e32;
+  font-family: 'IBM Plex Mono', monospace;
+  word-break: break-all;
+}
+</style>

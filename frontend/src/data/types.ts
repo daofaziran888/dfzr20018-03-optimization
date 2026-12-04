@@ -31,6 +31,80 @@ export type PageResult = {
 export type ActionResult = {
   ok: boolean
   message: string
+  entry?: EntryRow | null
+}
+
+export type TraceNode = {
+  module: string
+  module_label?: string
+  id: number
+  登记编号: string
+  status?: string
+  data?: EntryRow
+}
+
+export type TraceHop = {
+  seq: number
+  from: TraceNode
+  to: TraceNode
+  link: {
+    owner_module: string
+    owner_module_label?: string
+    owner_id: number
+    field: string
+    ref_value: string
+  }
+  description: string
+}
+
+export type TracePath = {
+  path_key: string
+  signature: string
+  path_code?: string
+  path_index?: number
+  hops: TraceHop[]
+  node_count: number
+  hop_count: number
+  root_no: string
+  target_no: string
+  description: string
+  evidence: string
+}
+
+export type TraceReview = {
+  凭据编号: string
+  凭据状态: string
+  报告编号: string | null
+  报告id?: number
+  path_key?: string | null
+  路径说明?: string | null
+  转交时间?: string
+  核对状态?: string
+}
+
+export type ReportShipmentItem = EntryRow & {
+  paths: TracePath[]
+  path_count: number
+  primary_path_key?: string | null
+  review: TraceReview | null
+  transferable: boolean
+  verify_status: string
+}
+
+export type ReportShipmentPage = PageResult & {
+  report: TraceNode
+  filter: {
+    basis: string
+    selected_report_ref: string
+    resolved_report_id: number
+    resolved_report_no: string
+    report_checked: boolean
+    linked_numbers: { module: string; 编号: string }[]
+    path_occurrences: number
+    dedup_shipment_total: number
+  }
+  total_pages: number
+  items: ReportShipmentItem[]
 }
 
 export type OverviewResult = {

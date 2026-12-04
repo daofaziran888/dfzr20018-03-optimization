@@ -29,3 +29,38 @@ class EntryPayload(BaseModel):
 class ActionPayload(BaseModel):
     action: str
     remark: str | None = None
+    # 溯源转交复核 / 撤回关联时携带的筛选依据与路径定位信息。
+    # 既支持扁平字段，也支持放在 context 里（两种写法等价）。
+    context: dict[str, Any] = Field(default_factory=dict)
+    report: str | int | None = None
+    report_ref: str | int | None = None
+    report_id: int | None = None
+    report_no: str | None = None
+    path_key: str | None = None
+    link_field: str | None = None
+    path_index: int | str | None = None
+    signature: str | None = None
+    credential: str | None = None
+
+
+class TraceReviewPayload(BaseModel):
+    """溯源核查：采信某条路径并把发运单转交复核。"""
+
+    path_key: str | None = None
+    link_field: str | None = None
+    path_index: int | str | None = None
+    signature: str | None = None
+    credential: str | None = None
+    remark: str | None = None
+    context: dict[str, Any] = Field(default_factory=dict)
+
+
+class TraceWithdrawPayload(TraceReviewPayload):
+    """溯源核查：撤回一条路径末端的关联。"""
+
+    report: str | int | None = None
+    report_ref: str | int | None = None
+    report_id: int | None = None
+    report_no: str | None = None
+    shipment: str | int | None = None
+    shipment_ref: str | int | None = None

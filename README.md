@@ -75,3 +75,37 @@ npm run dev
 - 各模块的校验和状态流转位于对应的服务文件中。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 溯源关联查询（检测报告 → 发运单）
+
+核查员从一份检测报告出发筛选关联发运，入口在前端导航「溯源核查」（`/trace`，
+`frontend/src/views/TraceQueryView.vue`），后端路径引擎在 `app/trace_paths.py`。
+
+- `GET /api/trace/reports/{report_ref}/shipments?page=1&size=10`
+  - `report_ref` 支持报告数字 id、登记编号（`QUAL-001`）或叙述短号（`Q1`）；
+    也可用 `?report_id=1&report_no=QUAL-001` 同时核对所选报告与实际编号，不一致返回 400。
+  - 沿 `_CROSS_REFS` 的实际关联编号图枚举全部简单路径（如
+    `QUAL-001 → WARE-001 → SHIP-001` 仓储直连，以及
+    `QUAL-001 → WARE-001 → PURC-001 → SHIP-001` 订单路径）。
+  - **同一张发运单只占一个分页位置**（按发运单 id 去重后再分页，`total` 为去重数），
+    每条路径完整保留在 `item.paths`（逐跳模块、字段、实际编号与 `path_key`），可逐条展开。
+  - 同名品种、同名检测标准但来自别份报告的发运不会被误纳入，筛选只认真实关联编号。
+  - 兼容入口：`/api/trace/report/...`、`/api/trace/quality_test/...`、
+    `/api/quality_test/{report}/shipments`、`/api/trace/shipments?report=...`，
+    以及通用列表的虚拟筛选 `GET /api/shipment?检测报告=QUAL-001`。
+- 转交复核（出库发运已有动作中新增入口）：
+  `POST /api/shipment/{id}/actions`，body `{"action":"转交复核",
+  "context":{"report":"QUAL-001","path_key":"<path_key>"}}`；
+  服务端在动作时重新核对当前有效路径，把待复核来源凭据（`待复核来源凭据`）
+  连同当次采信的报告（`采信检测报告编号`）与路径快照（`采信路径`/`采信路径说明`）
+  追加到原发运单的 `复核记录`。失去最后一条有效关联时返回 `ok:false`，不得转交。
+  前端出库发运台账每行也有 `转交复核` 按钮（不带上下文时自动采信最短可用路径）。
+- 撤回一条路径的末端关联：
+  `POST /api/shipment/{id}/actions` body `{"action":"撤回关联",
+  "context":{"report":"QUAL-001","path_key":"..."}}`
+  （或 `POST /api/trace/reports/{r}/shipments/{s}/paths/{path_key}/withdraw`、
+  `POST /api/trace/paths/withdraw`）。撤掉一条后其余路径仍可证明；
+  最后一条撤完时原发运单 `核对状态=核对不通过`、来源凭据 `已失效`，不能再据该来源确认发运。
+  带路径上下文的既有 `撤回记录` 动作也按此语义处理；不带上下文仍为原有的整单撤回。
+- 既有 `GET /api/trace/{module}/{entry_id}` 保持原上下游字段不变，
+  对检测报告额外返回 `report_shipments` 去重视图。

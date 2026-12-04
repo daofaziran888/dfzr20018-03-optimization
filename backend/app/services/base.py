@@ -19,6 +19,9 @@ class BaseModuleService:
     NEGATIVE_ACTIONS: list[str] = []
     ACTION_HOLD = None
     CROSS_REF_FIELDS: list[str] = []  # Fields whose values should be validated as cross-refs
+    # 列表接口里不属于 LIST_FIELDS、但由领域服务解释的虚拟筛选键
+    # （例如发运单按“所选检测报告”做溯源关联筛选）。
+    VIRTUAL_FILTER_FIELDS: list[str] = []
 
     def list_entries(
         self,
@@ -30,6 +33,11 @@ class BaseModuleService:
         size: int = 20,
     ) -> tuple[list[dict[str, Any]], int]:
         rows = list(store.rows(self.MODULE))
+        virtual = {key: value for key, value in (filters or {}).items()
+                   if key in self.VIRTUAL_FILTER_FIELDS}
+        if virtual:
+            return self._list_with_virtual_filters(
+                virtual=virtual, keyword=keyword, status=status, page=page, size=size)
         for field, expected in (filters or {}).items():
             if field in self.LIST_FIELDS:
                 rows = [
@@ -44,6 +52,13 @@ class BaseModuleService:
         total = len(rows)
         start = (page - 1) * size
         return rows[start:start + size], total
+
+    def _list_with_virtual_filters(
+        self, *, virtual: dict[str, str], keyword: str | None, status: str | None,
+        page: int, size: int,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """子类钩子：处理非文本字段的关联筛选（默认不支持）。"""
+        raise NotImplementedError(f"{self.MODULE} 不支持虚拟筛选：{list(virtual)}")
 
     def get_entry(self, entry_id: int) -> dict[str, Any] | None:
         return store.find(self.MODULE, entry_id)
@@ -93,11 +108,21 @@ class BaseModuleService:
         """Hook for domain-specific business validation. Override in subclasses."""
         return []
 
-    def run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
+    def run_action(
+        self,
+        entry_id: int,
+        action: str,
+        context: dict[str, Any] | None = None,
+    ) -> tuple[dict[str, Any] | None, str]:
         with store.edit(self.MODULE):
-            return self._run_action(entry_id, action)
+            return self._run_action(entry_id, action, context or {})
 
-    def _run_action(self, entry_id: int, action: str) -> tuple[dict[str, Any] | None, str]:
+    def _run_action(
+        self,
+        entry_id: int,
+        action: str,
+        context: dict[str, Any] | None = None,
+    ) -> tuple[dict[str, Any] | None, str]:
         entry = store.find(self.MODULE, entry_id)
         if entry is None:
             return None, f"{self.ENTITY} {entry_id} 不存在或已归档"
